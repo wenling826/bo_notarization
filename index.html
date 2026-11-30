@@ -95,6 +95,7 @@ details p{margin-top:8px}
 'use strict';
 
 const CONFIG = {
+  applicationUrl: 'https://docs.google.com/forms/d/e/1FAIpQLScwpKsd0xXJ-G9zNOY19jxoRhNEMB-9fmNExfktbPoNgo6BHw/viewform',
   prices: {
     bo: { full: 7500, third: 2500, pickup: 800 },
     one: { full: 4500, third: 2500, pickup: 800 },
@@ -213,6 +214,8 @@ const T = {
   courtHelp: [`同一份原始文件的副本，每${CONFIG.court.bundle}份收取${money(CONFIG.court.fee)}。第${CONFIG.court.bundle + 1}份起重新計算收費單位。不同原始文件須分開計算。`, `동일한 원본 서류의 사본은 ${CONFIG.court.bundle}부 단위로 ${money(CONFIG.court.fee)}이 부과됩니다. ${CONFIG.court.bundle + 1}부부터는 추가 비용이 발생하며, 서로 다른 원본 서류는 각각 계산합니다.`],
   feesNote: ['以上服務費均不包含文件認證規費。', '위 대행 수수료에는 서류 공증·인증 수수료가 포함되지 않습니다.'],
   disclaimer: ['※ 本金額為預估報價，實際費用及受理情況以最終確認為準。', '※ 본 견적은 예상 금액이며, 실제 비용 및 접수 가능 여부는 최종 확인 후 확정됩니다.'],
+  applicationPrompt: ['如有需要使用 BO 代辦服務，請填寫表單。', 'BO 대행 서비스 이용을 원하시면 신청서를 작성해 주세요.'],
+  finalPrice: ['最終金額以報價郵件為準。', '최종 금액은 이메일로 안내드리는 견적을 기준으로 합니다.'],
   copies: ['份', '부'],
   trips: ['次', '회']
 };
@@ -367,7 +370,11 @@ function quoteText(result, language) {
     ...quoteSections(result).map(([heading, rows]) =>
       (heading ? '【' + select(heading) + '】\n' : '') + rows.map(line).join('\n')),
     '【' + select('total') + '】\n' + money(result.total),
-    language === 'both' ? T.disclaimer.join('\n') : select('disclaimer')
+    [
+      language === 'both' ? T.applicationPrompt.join('\n') : select('applicationPrompt'),
+      CONFIG.applicationUrl,
+      language === 'both' ? T.finalPrice.join('\n') : select('finalPrice')
+    ].join('\n')
   ].join('\n\n');
 }
 
