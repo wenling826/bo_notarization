@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{color-scheme:light;--navy:#133356;--blue:#245e9e;--pale:#edf4fc;--line:#ccd9e8;--muted:#536276;--red:#a12026}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f7fb;color:#172d46;font:16px/1.55 "Noto Sans TC","Noto Sans KR","Microsoft JhengHei","Malgun Gothic",system-ui,sans-serif}
+main{max-width:1260px;margin:auto;padding:clamp(14px,3vw,36px)}
+header{background:var(--navy);color:white;padding:clamp(20px,4vw,44px);border-radius:18px;margin-bottom:20px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(1.5rem,4vw,2.65rem)}h2{font-size:1.22rem}h3{font-size:1rem}
+header p{margin-top:8px}
+[lang=ko]:not(html){font-size:.86em;color:var(--muted)}
+header [lang=ko]{color:#d5dfeb}
+.stack>[lang=ko]{display:block}
+.layout{display:grid;grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);gap:18px;align-items:start}
+form,.card,.guide{display:grid;gap:14px;min-width:0}
+.card,.guide{background:white;border:1px solid var(--line);border-radius:14px;padding:clamp(13px,2vw,23px)}
+aside{position:sticky;top:12px}
+fieldset{min-width:0;margin:0;padding:0;border:0}legend{padding:0;margin-bottom:8px;font-weight:700}
+.choices,.actions,.stepper{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.choice{display:flex;align-items:flex-start;gap:6px;border:1px solid var(--line);padding:7px 10px;border-radius:8px;cursor:pointer}
+.choice:has(input:checked){background:var(--pale);border-color:var(--blue)}
+input[type=radio],input[type=checkbox]{accent-color:var(--blue);margin:5px 0 0}
+button,input{font:inherit}
+button{color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
+button:hover:not(:disabled){background:var(--pale)}
+button.primary{background:var(--blue);color:white;border-color:var(--blue)}
+button.primary [lang=ko]{color:#e5edf7}
+button.primary:hover:not(:disabled){background:var(--navy)}
+button:disabled{opacity:.55;cursor:default}
+input[type=text],input[type=number]{border:1px solid var(--line);border-radius:6px;padding:5px;width:100%;min-width:0}
+input[type=number]{appearance:textfield;text-align:center;width:4rem}
+input::-webkit-inner-spin-button{appearance:none}
+.stepper{flex-wrap:nowrap}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{text-align:left;padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.money,th.money{text-align:right;white-space:nowrap}
+.doc-name{min-width:115px;overflow-wrap:anywhere}
+.detail-row{display:flex;justify-content:space-between;gap:12px;padding:4px 0;align-items:baseline}
+.detail-row>:last-child{text-align:right}
+.detail-row span{overflow-wrap:anywhere}
+.amount{white-space:nowrap;font-variant-numeric:tabular-nums}
+.section{border-top:1px solid var(--line);padding-top:8px;margin-top:8px}
+.total{background:var(--pale);padding:12px;border-radius:9px;margin-top:10px}
+.total strong{font-size:clamp(1.2rem,3vw,1.75rem)}
+.notice{padding:8px 10px;border-radius:8px;background:var(--pale)}
+.warning{color:var(--red);background:#fff0f0}
+.guide{margin-top:18px}
+details+details{border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700}
+details p{margin-top:8px}
+#status textarea{display:block;width:100%;min-height:10rem}
+[hidden]{display:none!important}
+@media(max-width:900px){.layout{grid-template-columns:1fr}aside{position:static}}
+@media print{body{background:white;color:black}main{padding:0;max-width:none}.layout{display:block}header,form,.guide,.quote-controls{display:none!important}aside{position:static;border:0!important;padding:0!important;background:white!important}.total,.notice{background:white!important}body [lang=ko]{color:black}.detail-row{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="title"></h1><p id="subtitle"></p></header>
+<div class="layout">
+<form id="form" autocomplete="off">
+<section class="card" id="customer"></section>
+<section class="card" id="service"></section>
+<section class="card" id="documents">
+<h2 id="documents-title"></h2>
+<div class="table-wrap" tabindex="0"><table><thead id="document-head"></thead><tbody id="document-rows"></tbody></table></div>
+<div class="actions"><button type="button" id="add"></button><output id="count"></output></div>
+</section>
+<section class="card" id="speed"></section>
+<section class="card" id="pickup" hidden></section>
+<section class="card" id="shipping" hidden></section>
+</form>
+<aside class="card">
+<h2 id="live"></h2>
+<div id="quote"></div>
+<section class="section"><h3 id="notes-title"></h3><p id="disclaimer"></p></section>
+<div class="quote-controls">
+<div id="language"></div>
+<div class="actions">
+<button type="button" class="primary" id="copy"></button>
+<button type="button" id="print"></button>
+<button type="button" id="reset"></button>
+</div>
+<p id="status" role="status"></p>
+</div>
+</aside>
+</div>
+<section class="guide" id="guide"></section>
+</main>
+<script>
+'use strict';
+
+const CONFIG = {
+  prices: {
+    bo: { full: 7500, third: 2500, pickup: 800 },
+    one: { full: 4500, third: 2500, pickup: 800 },
+    two: { full: 2500, third: 2500, pickup: 800 },
+    non: { full: 11000, third: 3500, pickup: 1200 }
+  },
+  court: { bundle: 5, fee: 750 },
+  consular: 400,
+  representative: 128,
+  urgent: { full: 2000, third: 1000 },
+  urgentPickup: 500,
+  delivery: { none: 0, ems: 400, metro: 160, islandMain: 200, islands: 220 },
+  deadline: { normal: 40, urgentMin: 28, urgentMax: 35 },
+  refund: { hours: 72, fee: 3000 }
+};
+
+const money = value => 'NT$' + value.toLocaleString('en-US');
+const T = {
+  title: ['BO 公證代辦費用試算', 'BO 공증·인증 대행 비용 계산기'],
+  subtitle: ['文件公證・領事認證・代領服務', '서류 공증 · 영사 인증 · 대리 수령'],
+  customer: ['選擇價格身分', '고객 구분'],
+  quoteCustomer: ['學員身分', '고객 구분'],
+  bo: ['BO學員', 'BO 학생'],
+  one: ['升學代辦折扣（1間）', '대학 지원 대행 할인 (1개교)'],
+  two: ['升學代辦折扣（2間）', '대학 지원 대행 할인 (2개교)'],
+  non: ['非BO學員', 'BO 이용 이력이 없는 고객'],
+  service: ['選擇服務', '서비스 선택'],
+  quoteService: ['服務項目', '서비스'],
+  full: ['公證三關', '공증·인증 전체 대행 (1~3단계)'],
+  third: ['僅第三關公證', '대표부 인증만 대행 (3단계)'],
+  pickup: ['公證／簽證代領', '공증 서류·비자 대리 수령'],
+  stage1: ['第一關', '1단계'],
+  stage2: ['第二關', '2단계'],
+  stage3: ['第三關', '3단계'],
+  office1: ['地方法院或民間公證人', '지방법원 또는 민간 공증인'],
+  office2: ['外交部領事事務局', '대만 외교부 영사사무국'],
+  office3: ['韓國駐台代表部', '주타이베이 대한민국 대표부'],
+  documents: ['需公證的文件', '공증·인증 대상 서류'],
+  diploma: ['畢業證書', '졸업증명서'],
+  transcript: ['成績單', '성적증명서'],
+  household: ['戶籍謄本', '호적등본 (대만)'],
+  other: ['其他文件', '기타 서류'],
+  name: ['文件名稱', '서류명'],
+  quantity: ['份數', '부수'],
+  count: ['總份數', '총 부수'],
+  quoteCount: ['文件總份數', '총 서류 부수'],
+  add: ['新增其他文件', '기타 서류 추가'],
+  remove: ['刪除', '삭제'],
+  decrease: ['減少', '줄이기'],
+  increase: ['增加', '늘리기'],
+  subtotal: ['小計', '소계'],
+  speed: ['案件類型', '접수 유형'],
+  normal: ['一般件', '일반 접수'],
+  urgent: ['急件', '긴급 접수'],
+  manual: ['須人工確認', '담당자 확인 필요'],
+  expired: ['超過受理期限', '접수 기한 초과'],
+  businessDays: ['工作天', '영업일'],
+  refused: ['恕不收件', '접수 불가'],
+  normalHelp: [`截止日前至少${CONFIG.deadline.normal}個工作天`, `마감일 기준 최소 ${CONFIG.deadline.normal}영업일 전`],
+  urgentHelp: [`截止日前${CONFIG.deadline.urgentMin}～${CONFIG.deadline.urgentMax}個工作天`, `마감일까지 ${CONFIG.deadline.urgentMin}~${CONFIG.deadline.urgentMax}영업일 남은 경우`],
+  manualHelp: [`截止日前${CONFIG.deadline.urgentMax + 1}～${CONFIG.deadline.normal - 1}個工作天`, `마감일까지 ${CONFIG.deadline.urgentMax + 1}~${CONFIG.deadline.normal - 1}영업일 남은 경우`],
+  expiredHelp: [`不足${CONFIG.deadline.urgentMin}個工作天，恕不收件`, `마감일까지 ${CONFIG.deadline.urgentMin}영업일 미만인 경우 접수 불가`],
+  confirm: ['此期間須由行政人員確認是否可受理及適用費用。', '접수 가능 여부와 적용 비용은 담당자 확인이 필요합니다.'],
+  tooLate: ['已超過受理期限，恕不收件。', '접수 기한이 지나 접수할 수 없습니다.'],
+  noDocs: ['請輸入至少一份文件。', '서류를 1부 이상 입력해 주세요.'],
+  pickupHeading: ['代領服務', '대리 수령 서비스'],
+  pickupCount: ['代領次數', '대리 수령 횟수'],
+  rushPickup: ['加急取件', '긴급 수령'],
+  rushCount: ['加急取件次數', '긴급 수령 횟수'],
+  rushHelp: [`可領取日期後兩天內取件，加收 ${money(CONFIG.urgentPickup)}／次。`, `수령 가능일로부터 2일 이내 수령 시 회당 ${money(CONFIG.urgentPickup)} 추가.`],
+  shipping: ['寄送方式', '배송 방법'],
+  none: ['不需寄送／自行領取', '배송 불필요 / 직접 수령'],
+  ems: ['EMS國際快遞', 'EMS 국제특송'],
+  post: ['台灣郵局快遞', '대만 우체국 특급 배송'],
+  metro: ['台北市、新北市、基隆市', '타이베이시·신베이시·지룽시'],
+  islandMain: ['其他本島縣市', '대만 본섬 기타 지역'],
+  islands: ['離島', '도서 지역'],
+  shipCopies: ['寄送份數', '발송 부수'],
+  shipTrips: ['寄送次數', '발송 횟수'],
+  deliveryFee: ['寄送費用', '배송비'],
+  live: ['即時報價', '실시간 견적'],
+  quote: ['報價明細', '견적 내역'],
+  quoteTitle: ['BO 公證代辦費用試算', 'BO 공증·인증 대행 비용 안내'],
+  agentFees: ['代辦服務費', '대행 수수료'],
+  serviceFee: ['基本服務費', '기본 대행 수수료'],
+  official: ['文件認證規費', '서류 공증·인증 수수료'],
+  courtFee: ['第一關規費', '1단계 공증 수수료'],
+  consularFee: ['第二關規費', '2단계 인증 수수료'],
+  representativeFee: ['第三關規費', '3단계 인증 수수료'],
+  officialTotal: ['規費小計', '공증·인증 수수료 소계'],
+  extras: ['額外服務費', '추가 서비스 비용'],
+  urgentFee: ['急件服務費', '긴급 대행 수수료'],
+  pickupFee: ['代領費', '대리 수령 수수료'],
+  urgentPickupFee: ['加急取件費', '긴급 수령 추가 비용'],
+  total: ['預估報價總金額', '예상 견적 총액'],
+  grandTotal: ['費用合計', '총 비용'],
+  language: ['報價複製語言', '견적 복사 언어'],
+  languageZh: ['繁體中文'],
+  languageKo: ['', '한국어'],
+  languageBoth: ['中文＋', '한국어'],
+  copyZh: ['複製中文報價', '중국어 견적 복사'],
+  copyKo: ['複製韓文報價', '한국어 견적 복사'],
+  copyBoth: ['複製雙語報價', '중·한 이중 언어 견적 복사'],
+  copied: ['已複製報價明細', '견적 내역이 복사되었습니다'],
+  copyFailed: ['無法存取剪貼簿，請選取下方文字手動複製。', '클립보드에 접근할 수 없습니다. 아래 텍스트를 선택해 복사해 주세요.'],
+  reset: ['重新試算', '초기화'],
+  print: ['列印／儲存PDF', '인쇄 / PDF 저장'],
+  open: ['展開說明', '상세 안내 보기'],
+  close: ['收合說明', '상세 안내 접기'],
+  schedule: ['費用與受理日程', '비용 및 접수 일정'],
+  reference: ['參考認證規費', '공증·인증 수수료 안내'],
+  refund: ['退費標準', '환불 규정'],
+  notes: ['注意事項', '유의사항'],
+  refundCancel: [`申請服務費繳費後${CONFIG.refund.hours}小時內取消，將酌收行政作業費新台幣${CONFIG.refund.fee.toLocaleString('en-US')}元，餘額可辦理退費。`, `대행 수수료 결제 후 ${CONFIG.refund.hours}시간 이내 취소 시 행정 처리 비용 ${money(CONFIG.refund.fee)}을 공제한 나머지 금액을 환불해 드립니다.`],
+  refundThird: ['若已僅申請第三關程序，因相關行政作業、文件準備及寄送程序已開始執行，恕不接受退款，請於繳費前審慎確認。', '대표부 인증(3단계)만 신청한 경우에는 행정 처리, 서류 준비 및 발송 절차가 이미 진행되므로 환불이 불가합니다. 결제 전 신중히 확인해 주시기 바랍니다.'],
+  courtHelp: [`同一份原始文件的副本，每${CONFIG.court.bundle}份收取${money(CONFIG.court.fee)}。第${CONFIG.court.bundle + 1}份起重新計算收費單位。不同原始文件須分開計算。`, `동일한 원본 서류의 사본은 ${CONFIG.court.bundle}부 단위로 ${money(CONFIG.court.fee)}이 부과됩니다. ${CONFIG.court.bundle + 1}부부터는 추가 비용이 발생하며, 서로 다른 원본 서류는 각각 계산합니다.`],
+  feesNote: ['以上服務費均不包含文件認證規費。', '위 대행 수수료에는 서류 공증·인증 수수료가 포함되지 않습니다.'],
+  disclaimer: ['※ 本金額為預估報價，實際費用及受理情況以最終確認為準。', '※ 본 견적은 예상 금액이며, 실제 비용 및 접수 가능 여부는 최종 확인 후 확정됩니다.'],
+  copies: ['份', '부'],
+  trips: ['次', '회']
+};
+
+const $ = id => document.getElementById(id);
+const form = $('form');
+const standard = ['diploma', 'transcript', 'household', 'other'];
+const stages = ['courtFee', 'consularFee', 'representativeFee'];
+const extras = ['urgentFee', 'pickupFee', 'urgentPickupFee', 'deliveryFee'];
+const shippingKeys = Object.keys(CONFIG.delivery);
+const statuses = ['normal', 'urgent', 'manual', 'expired'];
+const pair = key => Array.isArray(key) ? key : T[key];
+const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const text = (key, stack = false, separator = ' / ') => {
+  const [zh, ko] = pair(key);
+  return '<span' + (stack ? ' class="stack"' : '') + '>' + escape(zh || '') +
+    (ko ? (zh && !stack ? separator : '') + '<span lang="ko">' + escape(ko) + '</span>' : '') + '</span>';
+};
+const plain = key => pair(key).filter(Boolean).join(' / ');
+const joinPair = (...keys) => [0, 1].map(index => keys.map(key => pair(key)[index]).join(' · '));
+const unit = (value, key) => escape(value) + text(T[key], false, '／');
+const amount = value => '<span class="amount">' + money(value) + '</span>';
+const get = name => document.querySelector('input[name="' + name + '"]:checked').value;
+const control = (name, key, value = key) =>
+  '<label class="choice"><input type="radio" name="' + name + '" value="' + value + '">' +
+  text(key, false, name === 'language' && value === 'both' ? '' : ' / ') + '</label>';
+const group = (legend, options) => '<fieldset><legend>' + text(legend, true) +
+  '</legend><div class="choices">' + options.join('') + '</div></fieldset>';
+const number = (id, label, value, min = 0) => '<input type="number" id="' + id + '" value="' + value +
+  '" min="' + min + '" step="1" inputmode="numeric" aria-label="' + escape(plain(label)) + '">';
+const stepper = (id, label, value) => '<div class="stepper">' +
+  '<button type="button" data-step="-1" data-target="' + id + '" aria-label="' + escape(plain('decrease') + ' ' + plain(label)) + '">−</button>' +
+  number(id, label, value) +
+  '<button type="button" data-step="1" data-target="' + id + '" aria-label="' + escape(plain('increase') + ' ' + plain(label)) + '">＋</button></div>';
+const shipLabel = key => ['none', 'ems'].includes(key) ? key : joinPair('post', key);
+const copyLabel = { zh: 'copyZh', ko: 'copyKo', both: 'copyBoth' };
+let nextDocument = 0;
+let statusTimer;
+
+function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
+}
+
+function fileFees(quantity, service) {
+  return {
+    courtFee: service === 'full' ? Math.ceil(quantity / CONFIG.court.bundle) * CONFIG.court.fee : 0,
+    consularFee: service === 'full' ? quantity * CONFIG.consular : 0,
+    representativeFee: service === 'pickup' ? 0 : quantity * CONFIG.representative
+  };
+}
+
+function calculate({ customer, service, speed, documents, pickup, rush, shipping, shipments }) {
+  const collecting = service === 'pickup';
+  const activeDocuments = collecting ? [] : documents.map(document => ({
+    ...document, fees: fileFees(document.quantity, service)
+  }));
+  const quantity = activeDocuments.reduce((sum, document) => sum + document.quantity, 0);
+  const fees = Object.fromEntries(stages.map(key => [
+    key, activeDocuments.reduce((sum, document) => sum + document.fees[key], 0)
+  ]));
+  const officialTotal = Object.values(fees).reduce((sum, value) => sum + value, 0);
+  Object.assign(fees, {
+    serviceFee: collecting ? 0 : CONFIG.prices[customer][service],
+    urgentFee: !collecting && speed === 'urgent' ? CONFIG.urgent[service] : 0,
+    pickupFee: collecting ? pickup * CONFIG.prices[customer].pickup : 0,
+    urgentPickupFee: collecting ? Math.min(rush, pickup) * CONFIG.urgentPickup : 0,
+    deliveryFee: collecting ? CONFIG.delivery[shipping] * shipments : 0
+  });
+  const issue = collecting ? null : speed === 'expired' ? 'tooLate' :
+    speed === 'manual' ? 'confirm' : quantity === 0 ? 'noDocs' : null;
+  return {
+    customer, service, speed, documents: activeDocuments, pickup, rush, shipping, shipments,
+    quantity, fees, officialTotal, issue,
+    total: issue ? null : Object.values(fees).reduce((sum, value) => sum + value, 0)
+  };
+}
+
+function addDocument(key) {
+  const id = 'doc-' + nextDocument++;
+  const row = $('document-rows').insertRow();
+  row.dataset.key = key || '';
+  row.innerHTML = '<th class="doc-name" scope="row">' + (key ? text(key, true) :
+    '<input type="text" aria-label="' + escape(plain('name')) + '" placeholder="' + escape(plain('name')) + '">') +
+    '</th><td>' + stepper(id, joinPair(key || 'other', 'quantity'), 0) +
+    '</td>' + [...stages, 'subtotal'].map(fee => '<td class="money" data-fee="' + fee + '"></td>').join('') +
+    '<td' + (key ? '' : ' class="remove-cell"') + '>' + (key ? '' :
+      '<button type="button" data-remove>' + text('remove', true) + '</button>') + '</td>';
+  return row;
+}
+
+function readForm() {
+  const pickup = integer($('pickup-count').value, 1);
+  return calculate({
+    customer: get('customer'), service: get('service'), speed: get('speed'),
+    documents: Array.from($('document-rows').rows, row => {
+      const custom = row.querySelector('input[type=text]')?.value.trim();
+      return { name: custom ? [custom] : T[row.dataset.key || 'other'], quantity: integer(row.querySelector('input[type=number]').value) };
+    }),
+    pickup, rush: $('rush-toggle').checked ? integer($('rush-count').value, 1, pickup) : 0,
+    shipping: get('shipping'), shipments: integer($('shipment-count').value, 1)
+  });
+}
+
+function quoteSections(result) {
+  const collecting = result.service === 'pickup';
+  const sections = [[null, [
+    ['quoteCustomer', result.customer, 'label'],
+    ['quoteService', result.service, 'label'],
+    ...(collecting ? [
+      ['pickupCount', result.pickup, 'trips'],
+      ...(result.rush ? [['rushCount', result.rush, 'trips']] : []),
+      ['shipping', shipLabel(result.shipping), 'label'],
+      ...(result.shipping !== 'none' ? [[result.shipping === 'ems' ? 'shipCopies' : 'shipTrips',
+        result.shipments, result.shipping === 'ems' ? 'copies' : 'trips']] : [])
+    ] : [['speed', result.speed, 'label']])
+  ]]];
+  if (!collecting) sections.push(['documents', [
+    ...result.documents.filter(file => file.quantity).map(file => [file.name, file.quantity, 'copies']),
+    ['quoteCount', result.quantity, 'copies']
+  ]]);
+  if (!collecting && result.total !== null) {
+    sections.push(
+      ['agentFees', [['serviceFee', result.fees.serviceFee, 'money']]],
+      ['official', [
+        ...stages.filter(key => result.service === 'full' || key === 'representativeFee')
+          .map(key => [key, result.fees[key], 'money']),
+        ['officialTotal', result.officialTotal, 'money']
+      ]]
+    );
+  }
+  const extraRows = extras.filter(key => result.fees[key]).map(key => [key, result.fees[key], 'money']);
+  if (result.total !== null && extraRows.length) sections.push(['extras', extraRows]);
+  return sections;
+}
+
+function quoteText(result, language) {
+  const select = key => {
+    const [zh, ko] = pair(key);
+    if (language === 'both') return [zh, ko].filter(Boolean).join(' / ');
+    return (language === 'ko' ? ko : zh) || zh || ko;
+  };
+  const line = ([label, value, type]) => {
+    if (type === 'copies' && label !== 'quoteCount' && label !== 'shipCopies') {
+      return '- ' + select(label) + ' ' + value + select(type);
+    }
+    const formatted = type === 'label' ? select(value) : type === 'money' ? money(value) : value + select(type);
+    return select(label) + (language === 'zh' ? '：' : ': ') + formatted;
+  };
+  return [
+    '【' + select('quoteTitle') + '】',
+    ...quoteSections(result).map(([heading, rows]) =>
+      (heading ? '【' + select(heading) + '】\n' : '') + rows.map(line).join('\n')),
+    '【' + select('total') + '】\n' + money(result.total),
+    language === 'both' ? T.disclaimer.join('\n') : select('disclaimer')
+  ].join('\n\n');
+}
+
+function render() {
+  const result = readForm();
+  const collecting = result.service === 'pickup';
+  const thirdOnly = result.service === 'third';
+  $('documents').hidden = collecting;
+  $('speed').hidden = collecting;
+  $('pickup').hidden = !collecting;
+  $('shipping').hidden = !collecting;
+  $('service-route').hidden = collecting;
+  $('service-route').innerHTML = (thirdOnly ? [3] : [1, 2, 3]).map(stage =>
+    '<div>' + text('stage' + stage) + ' · ' + text('office' + stage) + '</div>').join('');
+  $('speed-help').innerHTML = text(result.speed + 'Help', true);
+  $('rush-field').hidden = !$('rush-toggle').checked;
+  $('rush-count').max = result.pickup;
+  if (Number($('rush-count').value) > result.pickup) $('rush-count').value = result.pickup;
+  $('ship-field').hidden = result.shipping === 'none';
+  const shipUnit = result.shipping === 'ems' ? 'copies' : 'trips';
+  const shipmentLabel = result.shipping === 'ems' ? 'shipCopies' : 'shipTrips';
+  $('ship-label').innerHTML = text(shipmentLabel);
+  $('shipment-count').setAttribute('aria-label', plain(shipmentLabel));
+  $('ship-rate').innerHTML = result.shipping === 'none' ? '' : amount(CONFIG.delivery[result.shipping]) + ' / ' + unit(1, shipUnit);
+  $('count').innerHTML = text('count') + ' ' + unit(result.quantity, 'copies');
+  for (const key of stages.slice(0, 2)) $('head-' + key).hidden = thirdOnly;
+  if (!collecting) Array.from($('document-rows').rows).forEach((row, index) => {
+    const fees = result.documents[index].fees;
+    for (const cell of row.querySelectorAll('[data-fee]')) {
+      const key = cell.dataset.fee;
+      cell.hidden = thirdOnly && stages.slice(0, 2).includes(key);
+      cell.innerHTML = amount(key === 'subtotal' ? Object.values(fees).reduce((sum, value) => sum + value, 0) : fees[key]);
+    }
+  });
+  const sections = quoteSections(result).map(([heading, rows]) =>
+    '<section' + (heading ? ' class="section"' : '') + '>' +
+    (heading ? '<h3>' + text(heading, true) + '</h3>' : '') +
+    rows.map(([label, value, type]) => '<div class="detail-row">' + text(label, true) +
+      '<span>' + (type === 'label' ? text(value, true) : type === 'money' ? amount(value) : unit(value, type)) +
+      '</span></div>').join('') + '</section>').join('');
+  $('quote').innerHTML = '<h3>' + text('quote', true) + '</h3>' + sections +
+    (result.issue ? '<p class="notice' + (result.issue === 'tooLate' ? ' warning' : '') + '">' + text(result.issue, true) + '</p>' :
+      '<div class="total detail-row">' + text('total', true) + '<strong>' + amount(result.total) + '</strong></div>');
+  $('copy').disabled = $('print').disabled = result.total === null;
+  $('copy').innerHTML = text(copyLabel[get('language')], true);
+}
+
+function reset() {
+  for (const name of ['customer', 'service', 'speed', 'shipping', 'language']) {
+    document.querySelector('input[name="' + name + '"]').checked = true;
+  }
+  $('document-rows').replaceChildren();
+  standard.forEach(addDocument);
+  for (const id of ['pickup-count', 'rush-count', 'shipment-count']) $(id).value = 1;
+  $('rush-toggle').checked = false;
+  clearTimeout(statusTimer);
+  $('status').replaceChildren();
+  render();
+}
+
+function setupGuide() {
+  const guide = $('guide');
+  const help = statuses.map(key => '<p>' + text(joinPair(key, key + 'Help'), true) + '</p>').join('');
+  const rate = (label, value, suffix = '') => '<p>' + text(label, true) + ' ' + amount(value) + suffix + '</p>';
+  const reference = '<p>' + text('office1', true) + '</p><p>' + text('courtHelp', true) + '</p>' +
+    rate('office2', CONFIG.consular, ' / ' + unit(1, 'copies')) +
+    rate('office3', CONFIG.representative, ' / ' + unit(1, 'copies'));
+  const schedule = help + rate(joinPair('bo', 'full'), CONFIG.prices.bo.full) +
+    rate(joinPair('non', 'full'), CONFIG.prices.non.full) +
+    rate(joinPair('bo', 'third'), CONFIG.prices.bo.third) +
+    rate(joinPair('non', 'third'), CONFIG.prices.non.third) +
+    rate(joinPair('full', 'urgentFee'), CONFIG.urgent.full) +
+    rate(joinPair('third', 'urgentFee'), CONFIG.urgent.third) + '<p>' + text('feesNote', true) + '</p>';
+  for (const [heading, content] of [
+    ['schedule', schedule], ['reference', reference],
+    ['refund', '<p>' + text('refundCancel', true) + '</p><p>' + text('refundThird', true) + '</p>'],
+    ['notes', '<p>' + text('disclaimer', true) + '</p>']
+  ]) {
+    const details = document.createElement('details');
+    details.innerHTML = '<summary>' + text(heading, true) + ' <small>' + text('open') + '</small></summary>' + content;
+    details.addEventListener('toggle', () => {
+      details.querySelector('small').innerHTML = text(details.open ? 'close' : 'open');
+    });
+    guide.append(details);
+  }
+}
+
+async function copyQuote() {
+  const result = readForm();
+  if (result.total === null) return;
+  const content = quoteText(result, get('language'));
+  const status = $('status');
+  clearTimeout(statusTimer);
+  status.replaceChildren();
+  try {
+    await navigator.clipboard.writeText(content);
+  } catch {
+    const area = document.createElement('textarea');
+    area.value = content;
+    area.readOnly = true;
+    area.setAttribute('aria-label', plain('quote'));
+    status.append(area);
+    area.select();
+    let copied = false;
+    try { copied = document.execCommand('copy'); } catch {}
+    if (!copied) {
+      area.before(document.createRange().createContextualFragment(text('copyFailed', true)));
+      area.focus();
+      area.select();
+      return;
+    }
+    area.remove();
+    $('copy').focus();
+  }
+  status.innerHTML = text('copied', true);
+  statusTimer = setTimeout(() => status.replaceChildren(), 2400);
+}
+
+document.title = T.title.join(' / ');
+for (const [id, key] of Object.entries({
+  title: 'title', subtitle: 'subtitle', 'documents-title': 'documents',
+  add: 'add', live: 'live', print: 'print', reset: 'reset', 'notes-title': 'notes', disclaimer: 'disclaimer'
+})) $(id).innerHTML = text(key, true);
+
+$('customer').innerHTML = group('customer', Object.keys(CONFIG.prices).map(key => control('customer', key)));
+$('service').innerHTML = group('service', ['full', 'third', 'pickup'].map(key => control('service', key))) +
+  '<div id="service-route" class="notice"></div>';
+$('speed').innerHTML = group('speed', statuses.map(key => control('speed', key))) + '<p id="speed-help"></p>';
+$('pickup').innerHTML = '<h2>' + text('pickupHeading', true) + '</h2><label for="pickup-count">' +
+  text('pickupCount') + ' ' + number('pickup-count', 'pickupCount', 1, 1) +
+  '</label><label class="choice"><input type="checkbox" id="rush-toggle">' + text('rushPickup') +
+  '</label><p>' + text('rushHelp', true) + '</p><label id="rush-field" for="rush-count">' +
+  text('rushCount') + ' ' + number('rush-count', 'rushCount', 1, 1) + '</label>';
+$('shipping').innerHTML = group('shipping', shippingKeys.map(key => control('shipping', shipLabel(key), key))) +
+  '<label id="ship-field" for="shipment-count"><span id="ship-label"></span> ' +
+  number('shipment-count', 'shipCopies', 1, 1) + ' <small id="ship-rate"></small></label>';
+$('language').innerHTML = group('language', Object.keys(copyLabel).map(key =>
+  control('language', 'language' + key[0].toUpperCase() + key.slice(1), key)));
+$('document-head').innerHTML = '<tr><th scope="col">' + text('name', true) + '</th><th scope="col">' +
+  text('quantity', true) + '</th>' + stages.map((key, index) =>
+    '<th scope="col" class="money" id="head-' + key + '">' + text('stage' + (index + 1), true) + '</th>').join('') +
+  '<th scope="col" class="money">' + text('subtotal', true) + '</th><td></td></tr>';
+
+form.addEventListener('submit', event => event.preventDefault());
+form.addEventListener('input', render);
+form.addEventListener('change', event => {
+  const input = event.target;
+  if (input.type === 'number') input.value = integer(input.value, Number(input.min), input.max ? Number(input.max) : undefined);
+  if (input.name === 'shipping') $('shipment-count').value = 1;
+  render();
+});
+form.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.id === 'add') addDocument().querySelector('input[type=text]').focus();
+  if (button.hasAttribute('data-remove')) {
+    button.closest('tr').remove();
+    $('add').focus();
+  }
+  if (button.dataset.step) {
+    const input = $(button.dataset.target);
+    input.value = integer(integer(input.value) + Number(button.dataset.step));
+  }
+  render();
+});
+$('language').addEventListener('change', () => {
+  clearTimeout(statusTimer);
+  $('status').replaceChildren();
+  render();
+});
+$('copy').addEventListener('click', copyQuote);
+$('print').addEventListener('click', () => {
+  if (readForm().total !== null) window.print();
+});
+$('reset').addEventListener('click', reset);
+
+setupGuide();
+reset();
+</script>
+</body>
+</html>
