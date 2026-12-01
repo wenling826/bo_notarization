@@ -67,6 +67,7 @@ details p{margin-top:8px}
 <section class="card" id="service"></section>
 <section class="card" id="documents">
 <h2 id="documents-title"></h2>
+<p id="id-translation-help"></p>
 <div class="table-wrap" tabindex="0"><table><thead id="document-head"></thead><tbody id="document-rows"></tbody></table></div>
 <div class="actions"><button type="button" id="add"></button><output id="count"></output></div>
 </section>
@@ -103,6 +104,7 @@ const CONFIG = {
     non: { full: 11000, third: 3500, pickup: 1200 }
   },
   court: { bundle: 5, fee: 750 },
+  idTranslation: { first: 750, copy: 300 },
   consular: 400,
   representative: 128,
   urgent: { full: 2000, third: 1000 },
@@ -138,6 +140,12 @@ const T = {
   transcript: ['成績單', '성적증명서'],
   household: ['戶籍謄本', '호적등본 (대만)'],
   other: ['其他文件', '기타 서류'],
+  idCard: ['身分證翻譯公證', '대만 신분증 번역·공증'],
+  idTranslationFee: ['身分證翻譯費', '대만 신분증 번역 비용'],
+  idTranslationHelp: [
+    `身分證翻譯費：首份 ${money(CONFIG.idTranslation.first)}，副本每份 ${money(CONFIG.idTranslation.copy)}。另計各關規費。`,
+    `대만 신분증 번역 비용은 첫 1부 ${money(CONFIG.idTranslation.first)}, 추가 사본은 1부당 ${money(CONFIG.idTranslation.copy)}입니다. 단계별 수수료는 별도입니다.`
+  ],
   name: ['文件名稱', '서류명'],
   quantity: ['份數', '부수'],
   count: ['總份數', '총 부수'],
@@ -222,9 +230,9 @@ const T = {
 
 const $ = id => document.getElementById(id);
 const form = $('form');
-const standard = ['diploma', 'transcript', 'household', 'other'];
+const standard = ['diploma', 'transcript', 'household', 'idCard', 'other'];
 const stages = ['courtFee', 'consularFee', 'representativeFee'];
-const extras = ['urgentFee', 'pickupFee', 'urgentPickupFee', 'deliveryFee'];
+const extras = ['idTranslationFee', 'urgentFee', 'pickupFee', 'urgentPickupFee', 'deliveryFee'];
 const shippingKeys = Object.keys(CONFIG.delivery);
 const statuses = ['normal', 'urgent', 'manual', 'expired'];
 const pair = key => Array.isArray(key) ? key : T[key];
@@ -271,7 +279,11 @@ function fileFees(quantity, service) {
 function calculate({ customer, service, speed, documents, pickup, rush, shipping, shipments }) {
   const collecting = service === 'pickup';
   const activeDocuments = collecting ? [] : documents.map(document => ({
-    ...document, fees: fileFees(document.quantity, service)
+    ...document,
+    fees: fileFees(document.quantity, service),
+    translationFee: service === 'full' && document.key === 'idCard' && document.quantity > 0
+      ? CONFIG.idTranslation.first + (document.quantity - 1) * CONFIG.idTranslation.copy
+      : 0
   }));
   const quantity = activeDocuments.reduce((sum, document) => sum + document.quantity, 0);
   const fees = Object.fromEntries(stages.map(key => [
@@ -280,6 +292,7 @@ function calculate({ customer, service, speed, documents, pickup, rush, shipping
   const officialTotal = Object.values(fees).reduce((sum, value) => sum + value, 0);
   Object.assign(fees, {
     serviceFee: collecting ? 0 : CONFIG.prices[customer][service],
+    idTranslationFee: activeDocuments.reduce((sum, document) => sum + document.translationFee, 0),
     urgentFee: !collecting && speed === 'urgent' ? CONFIG.urgent[service] : 0,
     pickupFee: collecting ? pickup * CONFIG.prices[customer].pickup : 0,
     urgentPickupFee: collecting ? Math.min(rush, pickup) * CONFIG.urgentPickup : 0,
@@ -313,7 +326,11 @@ function readForm() {
     customer: get('customer'), service: get('service'), speed: get('speed'),
     documents: Array.from($('document-rows').rows, row => {
       const custom = row.querySelector('input[type=text]')?.value.trim();
-      return { name: custom ? [custom] : T[row.dataset.key || 'other'], quantity: integer(row.querySelector('input[type=number]').value) };
+      return {
+        key: row.dataset.key,
+        name: custom ? [custom] : T[row.dataset.key || 'other'],
+        quantity: integer(row.querySelector('input[type=number]').value)
+      };
     }),
     pickup, rush: $('rush-toggle').checked ? integer($('rush-count').value, 1, pickup) : 0,
     shipping: get('shipping'), shipments: integer($('shipment-count').value, 1)
@@ -383,6 +400,7 @@ function render() {
   const collecting = result.service === 'pickup';
   const thirdOnly = result.service === 'third';
   $('documents').hidden = collecting;
+  $('id-translation-help').hidden = result.service !== 'full';
   $('speed').hidden = collecting;
   $('pickup').hidden = !collecting;
   $('shipping').hidden = !collecting;
@@ -402,11 +420,12 @@ function render() {
   $('count').innerHTML = text('count') + ' ' + unit(result.quantity, 'copies');
   for (const key of stages.slice(0, 2)) $('head-' + key).hidden = thirdOnly;
   if (!collecting) Array.from($('document-rows').rows).forEach((row, index) => {
-    const fees = result.documents[index].fees;
+    const { fees, translationFee } = result.documents[index];
+    const subtotal = Object.values(fees).reduce((sum, value) => sum + value, translationFee);
     for (const cell of row.querySelectorAll('[data-fee]')) {
       const key = cell.dataset.fee;
       cell.hidden = thirdOnly && stages.slice(0, 2).includes(key);
-      cell.innerHTML = amount(key === 'subtotal' ? Object.values(fees).reduce((sum, value) => sum + value, 0) : fees[key]);
+      cell.innerHTML = amount(key === 'subtotal' ? subtotal : fees[key]);
     }
   });
   const sections = quoteSections(result).map(([heading, rows]) =>
@@ -495,7 +514,7 @@ async function copyQuote() {
 
 document.title = T.title.join(' / ');
 for (const [id, key] of Object.entries({
-  title: 'title', subtitle: 'subtitle', 'documents-title': 'documents',
+  title: 'title', subtitle: 'subtitle', 'documents-title': 'documents', 'id-translation-help': 'idTranslationHelp',
   add: 'add', live: 'live', print: 'print', reset: 'reset', 'notes-title': 'notes', disclaimer: 'disclaimer'
 })) $(id).innerHTML = text(key, true);
 
