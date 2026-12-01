@@ -23,7 +23,12 @@ fieldset{min-width:0;margin:0;padding:0;border:0}legend{padding:0;margin-bottom:
 .choice{display:flex;align-items:flex-start;gap:6px;border:1px solid var(--line);padding:7px 10px;border-radius:8px;cursor:pointer}
 .choice:has(input:checked){background:var(--pale);border-color:var(--blue)}
 input[type=radio],input[type=checkbox]{accent-color:var(--blue);margin:5px 0 0}
-button,input{font:inherit}
+button,input,select{font:inherit}
+#id-card-rows{display:grid;gap:10px}
+.id-card-row{border:1px solid var(--line);border-radius:9px;padding:10px}
+.id-card-row legend{padding:0 4px;margin:0}
+.id-card-row select{width:100%;color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px}
+.id-card-row .actions{margin-top:8px}
 button{color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover:not(:disabled){background:var(--pale)}
 button.primary{background:var(--blue);color:white;border-color:var(--blue)}
@@ -67,9 +72,14 @@ details p{margin-top:8px}
 <section class="card" id="service"></section>
 <section class="card" id="documents">
 <h2 id="documents-title"></h2>
-<p id="id-translation-help"></p>
 <div class="table-wrap" tabindex="0"><table><thead id="document-head"></thead><tbody id="document-rows"></tbody></table></div>
 <div class="actions"><button type="button" id="add"></button><output id="count"></output></div>
+</section>
+<section class="card" id="id-cards">
+<h2 id="id-cards-title"></h2>
+<p id="id-translation-help"></p>
+<div id="id-card-rows"></div>
+<div class="actions"><button type="button" id="add-id-card"></button><output id="id-cards-total"></output></div>
 </section>
 <section class="card" id="speed"></section>
 <section class="card" id="pickup" hidden></section>
@@ -141,6 +151,14 @@ const T = {
   household: ['戶籍謄本', '호적등본 (대만)'],
   other: ['其他文件', '기타 서류'],
   idCard: ['身分證翻譯公證', '대만 신분증 번역·공증'],
+  idCardHolder: ['身分證', '신분증'],
+  idCardStage: ['辦理階段', '진행 단계'],
+  idStageFirst: ['僅第一關', '1단계만'],
+  idStageSecond: ['第一關到第二關', '1~2단계'],
+  idStageFull: ['第一關到第三關', '1~3단계'],
+  idStageThird: ['已有譯本，僅辦第三關', '번역본 보유 · 3단계만'],
+  addIdCard: ['新增一位持證人', '신분증 추가'],
+  idCardTotal: ['身分證費用小計', '신분증 비용 소계'],
   idTranslationFee: ['身分證翻譯費', '대만 신분증 번역 비용'],
   idTranslationHelp: [
     `身分證翻譯費：首份 ${money(CONFIG.idTranslation.first)}，副本每份 ${money(CONFIG.idTranslation.copy)}。另計各關規費。`,
@@ -230,9 +248,15 @@ const T = {
 
 const $ = id => document.getElementById(id);
 const form = $('form');
-const standard = ['diploma', 'transcript', 'household', 'idCard', 'other'];
+const standard = ['diploma', 'transcript', 'household', 'other'];
 const stages = ['courtFee', 'consularFee', 'representativeFee'];
-const extras = ['idTranslationFee', 'urgentFee', 'pickupFee', 'urgentPickupFee', 'deliveryFee'];
+const idCardStages = {
+  first: { label: 'idStageFirst', fees: stages.slice(0, 1) },
+  second: { label: 'idStageSecond', fees: stages.slice(0, 2) },
+  full: { label: 'idStageFull', fees: stages },
+  third: { label: 'idStageThird', fees: stages.slice(2) }
+};
+const extras = ['urgentFee', 'pickupFee', 'urgentPickupFee', 'deliveryFee'];
 const shippingKeys = Object.keys(CONFIG.delivery);
 const statuses = ['normal', 'urgent', 'manual', 'expired'];
 const pair = key => Array.isArray(key) ? key : T[key];
@@ -261,6 +285,7 @@ const stepper = (id, label, value) => '<div class="stepper">' +
 const shipLabel = key => ['none', 'ems'].includes(key) ? key : joinPair('post', key);
 const copyLabel = { zh: 'copyZh', ko: 'copyKo', both: 'copyBoth' };
 let nextDocument = 0;
+let nextIdCard = 0;
 let statusTimer;
 
 function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
@@ -276,15 +301,24 @@ function fileFees(quantity, service) {
   };
 }
 
-function calculate({ customer, service, speed, documents, pickup, rush, shipping, shipments }) {
+function calculateIdCard(card) {
+  const stage = idCardStages[card.stage];
+  const fees = fileFees(card.quantity, card.stage === 'third' ? 'third' : 'full');
+  const translationFee = card.stage !== 'third' && card.quantity > 0
+    ? CONFIG.idTranslation.first + (card.quantity - 1) * CONFIG.idTranslation.copy
+    : 0;
+  const subtotal = stage.fees.reduce((sum, key) => sum + fees[key], translationFee);
+  return { ...card, fees, translationFee, subtotal };
+}
+
+function calculate({ customer, service, speed, documents, idCards = [], pickup, rush, shipping, shipments }) {
   const collecting = service === 'pickup';
   const activeDocuments = collecting ? [] : documents.map(document => ({
     ...document,
-    fees: fileFees(document.quantity, service),
-    translationFee: service === 'full' && document.key === 'idCard' && document.quantity > 0
-      ? CONFIG.idTranslation.first + (document.quantity - 1) * CONFIG.idTranslation.copy
-      : 0
+    fees: fileFees(document.quantity, service)
   }));
+  const activeIdCards = collecting ? [] : idCards.map(calculateIdCard);
+  const idCardTotal = activeIdCards.reduce((sum, card) => sum + card.subtotal, 0);
   const quantity = activeDocuments.reduce((sum, document) => sum + document.quantity, 0);
   const fees = Object.fromEntries(stages.map(key => [
     key, activeDocuments.reduce((sum, document) => sum + document.fees[key], 0)
@@ -292,18 +326,17 @@ function calculate({ customer, service, speed, documents, pickup, rush, shipping
   const officialTotal = Object.values(fees).reduce((sum, value) => sum + value, 0);
   Object.assign(fees, {
     serviceFee: collecting ? 0 : CONFIG.prices[customer][service],
-    idTranslationFee: activeDocuments.reduce((sum, document) => sum + document.translationFee, 0),
     urgentFee: !collecting && speed === 'urgent' ? CONFIG.urgent[service] : 0,
     pickupFee: collecting ? pickup * CONFIG.prices[customer].pickup : 0,
     urgentPickupFee: collecting ? Math.min(rush, pickup) * CONFIG.urgentPickup : 0,
     deliveryFee: collecting ? CONFIG.delivery[shipping] * shipments : 0
   });
   const issue = collecting ? null : speed === 'expired' ? 'tooLate' :
-    speed === 'manual' ? 'confirm' : quantity === 0 ? 'noDocs' : null;
+    speed === 'manual' ? 'confirm' : quantity === 0 && !idCardTotal ? 'noDocs' : null;
   return {
     customer, service, speed, documents: activeDocuments, pickup, rush, shipping, shipments,
-    quantity, fees, officialTotal, issue,
-    total: issue ? null : Object.values(fees).reduce((sum, value) => sum + value, 0)
+    quantity, fees, officialTotal, issue, idCards: activeIdCards, idCardTotal,
+    total: issue ? null : Object.values(fees).reduce((sum, value) => sum + value, idCardTotal)
   };
 }
 
@@ -320,6 +353,29 @@ function addDocument(key) {
   return row;
 }
 
+function idCardName(index) {
+  return T.idCardHolder.map(label => label + ' ' + index);
+}
+
+function addIdCard() {
+  const index = ++nextIdCard;
+  const id = 'id-card-' + index;
+  const row = document.createElement('fieldset');
+  row.className = 'id-card-row';
+  row.dataset.index = index;
+  row.innerHTML = '<legend>' + text(idCardName(index), true) + '</legend>' +
+    '<label for="' + id + '-stage">' + text('idCardStage') + '</label>' +
+    '<select id="' + id + '-stage">' + Object.entries(idCardStages).map(([value, stage]) =>
+      '<option value="' + value + '"' + (value === 'full' ? ' selected' : '') + '>' +
+      escape(plain(stage.label)) + '</option>').join('') + '</select>' +
+    '<div class="actions">' + text('quantity') + stepper(id, joinPair(idCardName(index), 'quantity'), 0) +
+    '<button type="button" data-remove-id-card aria-label="' +
+    escape(plain(joinPair('remove', idCardName(index)))) + '">' + text('remove') + '</button></div>' +
+    '<div class="detail-row"><span>' + text('subtotal') + '</span><output></output></div>';
+  $('id-card-rows').append(row);
+  return row.querySelector('input');
+}
+
 function readForm() {
   const pickup = integer($('pickup-count').value, 1);
   return calculate({
@@ -327,11 +383,15 @@ function readForm() {
     documents: Array.from($('document-rows').rows, row => {
       const custom = row.querySelector('input[type=text]')?.value.trim();
       return {
-        key: row.dataset.key,
         name: custom ? [custom] : T[row.dataset.key || 'other'],
         quantity: integer(row.querySelector('input[type=number]').value)
       };
     }),
+    idCards: Array.from($('id-card-rows').children, row => ({
+      index: Number(row.dataset.index),
+      stage: row.querySelector('select').value,
+      quantity: integer(row.querySelector('input').value)
+    })),
     pickup, rush: $('rush-toggle').checked ? integer($('rush-count').value, 1, pickup) : 0,
     shipping: get('shipping'), shipments: integer($('shipment-count').value, 1)
   });
@@ -350,19 +410,30 @@ function quoteSections(result) {
         result.shipments, result.shipping === 'ems' ? 'copies' : 'trips']] : [])
     ] : [['speed', result.speed, 'label']])
   ]]];
-  if (!collecting) sections.push(['documents', [
+  if (!collecting && (result.quantity || !result.idCardTotal)) sections.push(['documents', [
     ...result.documents.filter(file => file.quantity).map(file => [file.name, file.quantity, 'copies']),
     ['quoteCount', result.quantity, 'copies']
   ]]);
   if (!collecting && result.total !== null) {
-    sections.push(
-      ['agentFees', [['serviceFee', result.fees.serviceFee, 'money']]],
-      ['official', [
-        ...stages.filter(key => result.service === 'full' || key === 'representativeFee')
-          .map(key => [key, result.fees[key], 'money']),
-        ['officialTotal', result.officialTotal, 'money']
-      ]]
-    );
+    sections.push(['agentFees', [['serviceFee', result.fees.serviceFee, 'money']]]);
+    if (result.quantity) sections.push(['official', [
+      ...stages.filter(key => result.service === 'full' || key === 'representativeFee')
+        .map(key => [key, result.fees[key], 'money']),
+      ['officialTotal', result.officialTotal, 'money']
+    ]]);
+  }
+  if (result.idCardTotal && result.total !== null) {
+    for (const card of result.idCards.filter(card => card.quantity)) {
+      const stage = idCardStages[card.stage];
+      sections.push([idCardName(card.index), [
+        ['quantity', card.quantity, 'copies'],
+        ['idCardStage', stage.label, 'label'],
+        ...(card.translationFee ? [['idTranslationFee', card.translationFee, 'money']] : []),
+        ...stage.fees.map(key => [key, card.fees[key], 'money']),
+        ['subtotal', card.subtotal, 'money']
+      ]]);
+    }
+    sections.push([null, [['idCardTotal', result.idCardTotal, 'money']]]);
   }
   const extraRows = extras.filter(key => result.fees[key]).map(key => [key, result.fees[key], 'money']);
   if (result.total !== null && extraRows.length) sections.push(['extras', extraRows]);
@@ -376,7 +447,7 @@ function quoteText(result, language) {
     return (language === 'ko' ? ko : zh) || zh || ko;
   };
   const line = ([label, value, type]) => {
-    if (type === 'copies' && label !== 'quoteCount' && label !== 'shipCopies') {
+    if (type === 'copies' && label !== 'quoteCount' && label !== 'shipCopies' && label !== 'quantity') {
       return '- ' + select(label) + ' ' + value + select(type);
     }
     const formatted = type === 'label' ? select(value) : type === 'money' ? money(value) : value + select(type);
@@ -400,7 +471,13 @@ function render() {
   const collecting = result.service === 'pickup';
   const thirdOnly = result.service === 'third';
   $('documents').hidden = collecting;
-  $('id-translation-help').hidden = result.service !== 'full';
+  $('id-cards').hidden = collecting;
+  if (!collecting) {
+    Array.from($('id-card-rows').children).forEach((row, index) => {
+      row.querySelector('output').innerHTML = amount(result.idCards[index].subtotal);
+    });
+    $('id-cards-total').innerHTML = text('idCardTotal') + ' ' + amount(result.idCardTotal);
+  }
   $('speed').hidden = collecting;
   $('pickup').hidden = !collecting;
   $('shipping').hidden = !collecting;
@@ -420,8 +497,8 @@ function render() {
   $('count').innerHTML = text('count') + ' ' + unit(result.quantity, 'copies');
   for (const key of stages.slice(0, 2)) $('head-' + key).hidden = thirdOnly;
   if (!collecting) Array.from($('document-rows').rows).forEach((row, index) => {
-    const { fees, translationFee } = result.documents[index];
-    const subtotal = Object.values(fees).reduce((sum, value) => sum + value, translationFee);
+    const { fees } = result.documents[index];
+    const subtotal = Object.values(fees).reduce((sum, value) => sum + value, 0);
     for (const cell of row.querySelectorAll('[data-fee]')) {
       const key = cell.dataset.fee;
       cell.hidden = thirdOnly && stages.slice(0, 2).includes(key);
@@ -447,6 +524,9 @@ function reset() {
   }
   $('document-rows').replaceChildren();
   standard.forEach(addDocument);
+  $('id-card-rows').replaceChildren();
+  nextIdCard = 0;
+  addIdCard();
   for (const id of ['pickup-count', 'rush-count', 'shipment-count']) $(id).value = 1;
   $('rush-toggle').checked = false;
   clearTimeout(statusTimer);
@@ -515,6 +595,7 @@ async function copyQuote() {
 document.title = T.title.join(' / ');
 for (const [id, key] of Object.entries({
   title: 'title', subtitle: 'subtitle', 'documents-title': 'documents', 'id-translation-help': 'idTranslationHelp',
+  'id-cards-title': 'idCard', 'add-id-card': 'addIdCard',
   add: 'add', live: 'live', print: 'print', reset: 'reset', 'notes-title': 'notes', disclaimer: 'disclaimer'
 })) $(id).innerHTML = text(key, true);
 
@@ -548,6 +629,11 @@ form.addEventListener('change', event => {
 form.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
+  if (button.id === 'add-id-card') addIdCard().focus();
+  if (button.hasAttribute('data-remove-id-card')) {
+    button.closest('fieldset').remove();
+    $('add-id-card').focus();
+  }
   if (button.id === 'add') addDocument().querySelector('input[type=text]').focus();
   if (button.hasAttribute('data-remove')) {
     button.closest('tr').remove();
