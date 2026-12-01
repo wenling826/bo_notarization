@@ -29,6 +29,8 @@ button,input,select{font:inherit}
 .id-card-row legend{padding:0 4px;margin:0}
 .id-card-row select{width:100%;color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:6px;padding:5px}
 .id-card-row .actions{margin-top:8px}
+.id-card-batches{display:grid;gap:8px}
+.id-card-batch{background:var(--pale);border-radius:8px;padding:8px}
 button{color:var(--navy);background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer}
 button:hover:not(:disabled){background:var(--pale)}
 button.primary{background:var(--blue);color:white;border-color:var(--blue)}
@@ -78,6 +80,7 @@ details p{margin-top:8px}
 <section class="card" id="id-cards">
 <h2 id="id-cards-title"></h2>
 <p id="id-translation-help"></p>
+<p id="id-card-batch-help"></p>
 <div id="id-card-rows"></div>
 <div class="actions"><button type="button" id="add-id-card"></button><output id="id-cards-total"></output></div>
 </section>
@@ -158,6 +161,13 @@ const T = {
   idStageFull: ['第一關到第三關', '1~3단계'],
   idStageThird: ['已有譯本，僅辦第三關', '번역본 보유 · 3단계만'],
   addIdCard: ['新增一位持證人', '신분증 추가'],
+  addIdBatch: ['新增一組份數與階段', '부수·진행 단계 추가'],
+  removeIdBatch: ['刪除此組', '이 항목 삭제'],
+  removeIdCard: ['移除此持證人', '이 신분증 삭제'],
+  idCardBatchHelp: [
+    '同一張身分證需要辦到不同階段時，可在同一位持證人底下新增組別。每位持證人的翻譯費與第一關規費分開計算。',
+    '같은 신분증의 부수마다 필요한 단계가 다르면 해당 신분증 아래에 항목을 추가하세요. 번역 비용과 1단계 수수료는 신분증별로 계산합니다.'
+  ],
   idCardTotal: ['身分證費用小計', '신분증 비용 소계'],
   idTranslationFee: ['身分證翻譯費', '대만 신분증 번역 비용'],
   idTranslationHelp: [
@@ -286,6 +296,7 @@ const shipLabel = key => ['none', 'ems'].includes(key) ? key : joinPair('post', 
 const copyLabel = { zh: 'copyZh', ko: 'copyKo', both: 'copyBoth' };
 let nextDocument = 0;
 let nextIdCard = 0;
+let nextIdBatch = 0;
 let statusTimer;
 
 function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
@@ -293,22 +304,27 @@ function integer(value, min = 0, max = Number.MAX_SAFE_INTEGER) {
   return Number.isSafeInteger(parsed) ? Math.min(max, Math.max(min, parsed)) : min;
 }
 
-function fileFees(quantity, service) {
+function fileFees(quantity, service, consularQuantity = quantity, representativeQuantity = quantity) {
   return {
     courtFee: service === 'full' ? Math.ceil(quantity / CONFIG.court.bundle) * CONFIG.court.fee : 0,
-    consularFee: service === 'full' ? quantity * CONFIG.consular : 0,
-    representativeFee: service === 'pickup' ? 0 : quantity * CONFIG.representative
+    consularFee: service === 'full' ? consularQuantity * CONFIG.consular : 0,
+    representativeFee: service === 'pickup' ? 0 : representativeQuantity * CONFIG.representative
   };
 }
 
 function calculateIdCard(card) {
-  const stage = idCardStages[card.stage];
-  const fees = fileFees(card.quantity, card.stage === 'third' ? 'third' : 'full');
-  const translationFee = card.stage !== 'third' && card.quantity > 0
-    ? CONFIG.idTranslation.first + (card.quantity - 1) * CONFIG.idTranslation.copy
+  const batches = card.batches.filter(batch => batch.quantity > 0);
+  const quantities = Object.fromEntries(stages.map(key => [
+    key, batches.reduce((sum, batch) =>
+      sum + (idCardStages[batch.stage].fees.includes(key) ? batch.quantity : 0), 0)
+  ]));
+  const translated = quantities.courtFee;
+  const fees = fileFees(translated, 'full', quantities.consularFee, quantities.representativeFee);
+  const translationFee = translated
+    ? CONFIG.idTranslation.first + (translated - 1) * CONFIG.idTranslation.copy
     : 0;
-  const subtotal = stage.fees.reduce((sum, key) => sum + fees[key], translationFee);
-  return { ...card, fees, translationFee, subtotal };
+  const subtotal = Object.values(fees).reduce((sum, fee) => sum + fee, translationFee);
+  return { ...card, batches, fees, translationFee, subtotal };
 }
 
 function calculate({ customer, service, speed, documents, idCards = [], pickup, rush, shipping, shipments }) {
@@ -357,23 +373,32 @@ function idCardName(index) {
   return T.idCardHolder.map(label => label + ' ' + index);
 }
 
+function addIdBatch(card, stage = 'full') {
+  const id = 'id-batch-' + ++nextIdBatch;
+  const row = document.createElement('div');
+  row.className = 'id-card-batch';
+  row.innerHTML = '<label for="' + id + '-stage">' + text('idCardStage') + '</label>' +
+    '<select id="' + id + '-stage">' + Object.entries(idCardStages).map(([value, option]) =>
+      '<option value="' + value + '"' + (value === stage ? ' selected' : '') + '>' +
+      escape(plain(option.label)) + '</option>').join('') + '</select>' +
+    '<div class="actions">' + text('quantity') + stepper(id, 'quantity', 0) +
+    '<button type="button" data-remove-id-batch>' + text('removeIdBatch') + '</button></div>';
+  card.querySelector('.id-card-batches').append(row);
+  return row.querySelector('select');
+}
+
 function addIdCard() {
   const index = ++nextIdCard;
-  const id = 'id-card-' + index;
-  const row = document.createElement('fieldset');
-  row.className = 'id-card-row';
-  row.dataset.index = index;
-  row.innerHTML = '<legend>' + text(idCardName(index), true) + '</legend>' +
-    '<label for="' + id + '-stage">' + text('idCardStage') + '</label>' +
-    '<select id="' + id + '-stage">' + Object.entries(idCardStages).map(([value, stage]) =>
-      '<option value="' + value + '"' + (value === 'full' ? ' selected' : '') + '>' +
-      escape(plain(stage.label)) + '</option>').join('') + '</select>' +
-    '<div class="actions">' + text('quantity') + stepper(id, joinPair(idCardName(index), 'quantity'), 0) +
-    '<button type="button" data-remove-id-card aria-label="' +
-    escape(plain(joinPair('remove', idCardName(index)))) + '">' + text('remove') + '</button></div>' +
+  const card = document.createElement('fieldset');
+  card.className = 'id-card-row';
+  card.dataset.index = index;
+  card.innerHTML = '<legend>' + text(idCardName(index), true) + '</legend>' +
+    '<div class="id-card-batches"></div>' +
+    '<div class="actions"><button type="button" data-add-id-batch>' + text('addIdBatch') +
+    '</button><button type="button" data-remove-id-card>' + text('removeIdCard') + '</button></div>' +
     '<div class="detail-row"><span>' + text('subtotal') + '</span><output></output></div>';
-  $('id-card-rows').append(row);
-  return row.querySelector('input');
+  $('id-card-rows').append(card);
+  return addIdBatch(card);
 }
 
 function readForm() {
@@ -389,8 +414,10 @@ function readForm() {
     }),
     idCards: Array.from($('id-card-rows').children, row => ({
       index: Number(row.dataset.index),
-      stage: row.querySelector('select').value,
-      quantity: integer(row.querySelector('input').value)
+      batches: Array.from(row.querySelector('.id-card-batches').children, batch => ({
+        stage: batch.querySelector('select').value,
+        quantity: integer(batch.querySelector('input').value)
+      }))
     })),
     pickup, rush: $('rush-toggle').checked ? integer($('rush-count').value, 1, pickup) : 0,
     shipping: get('shipping'), shipments: integer($('shipment-count').value, 1)
@@ -423,13 +450,11 @@ function quoteSections(result) {
     ]]);
   }
   if (result.idCardTotal && result.total !== null) {
-    for (const card of result.idCards.filter(card => card.quantity)) {
-      const stage = idCardStages[card.stage];
+    for (const card of result.idCards.filter(card => card.batches.length)) {
       sections.push([idCardName(card.index), [
-        ['quantity', card.quantity, 'copies'],
-        ['idCardStage', stage.label, 'label'],
+        ...card.batches.map(batch => [idCardStages[batch.stage].label, batch.quantity, 'copies']),
         ...(card.translationFee ? [['idTranslationFee', card.translationFee, 'money']] : []),
-        ...stage.fees.map(key => [key, card.fees[key], 'money']),
+        ...stages.filter(key => card.fees[key]).map(key => [key, card.fees[key], 'money']),
         ['subtotal', card.subtotal, 'money']
       ]]);
     }
@@ -526,6 +551,7 @@ function reset() {
   standard.forEach(addDocument);
   $('id-card-rows').replaceChildren();
   nextIdCard = 0;
+  nextIdBatch = 0;
   addIdCard();
   for (const id of ['pickup-count', 'rush-count', 'shipment-count']) $(id).value = 1;
   $('rush-toggle').checked = false;
@@ -595,7 +621,7 @@ async function copyQuote() {
 document.title = T.title.join(' / ');
 for (const [id, key] of Object.entries({
   title: 'title', subtitle: 'subtitle', 'documents-title': 'documents', 'id-translation-help': 'idTranslationHelp',
-  'id-cards-title': 'idCard', 'add-id-card': 'addIdCard',
+  'id-cards-title': 'idCard', 'add-id-card': 'addIdCard', 'id-card-batch-help': 'idCardBatchHelp',
   add: 'add', live: 'live', print: 'print', reset: 'reset', 'notes-title': 'notes', disclaimer: 'disclaimer'
 })) $(id).innerHTML = text(key, true);
 
@@ -630,6 +656,12 @@ form.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
   if (button.id === 'add-id-card') addIdCard().focus();
+  if (button.hasAttribute('data-add-id-batch')) addIdBatch(button.closest('.id-card-row')).focus();
+  if (button.hasAttribute('data-remove-id-batch')) {
+    const card = button.closest('.id-card-row');
+    button.closest('.id-card-batch').remove();
+    card.querySelector('[data-add-id-batch]').focus();
+  }
   if (button.hasAttribute('data-remove-id-card')) {
     button.closest('fieldset').remove();
     $('add-id-card').focus();
