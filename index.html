@@ -112,8 +112,9 @@ const CONFIG = {
   applicationUrl: 'https://docs.google.com/forms/d/e/1FAIpQLScwpKsd0xXJ-G9zNOY19jxoRhNEMB-9fmNExfktbPoNgo6BHw/viewform',
   prices: {
     bo: { full: 7500, third: 2500, pickup: 800 },
-    one: { full: 4500, third: 2500, pickup: 800 },
-    two: { full: 2500, third: 2500, pickup: 800 },
+    one: { full: 5500, third: 2500, pickup: 800 },
+    two: { full: 3500, third: 2500, pickup: 800 },
+    three: { full: 1500, third: 2500, pickup: 800 },
     non: { full: 11000, third: 3500, pickup: 1200 }
   },
   court: { bundle: 5, fee: 750 },
@@ -136,6 +137,8 @@ const T = {
   bo: ['BO學員', 'BO 회원'],
   one: ['升學代辦折扣（1間）', '대학 지원 대행 할인 (1개교)'],
   two: ['升學代辦折扣（2間）', '대학 지원 대행 할인 (2개교)'],
+  three: ['升學代辦折扣（3間）', '대학 지원 대행 할인 (3개교)'],
+  discountAmount: ['折抵金額', '할인 금액'],
   non: ['非BO學員', 'BO 비회원'],
   service: ['選擇服務', '서비스 선택'],
   quoteService: ['服務項目', '서비스'],
@@ -568,6 +571,10 @@ function setupGuide() {
     rate('office2', CONFIG.consular, ' / ' + unit(1, 'copies')) +
     rate('office3', CONFIG.representative, ' / ' + unit(1, 'copies'));
   const schedule = help + rate(joinPair('bo', 'full'), CONFIG.prices.bo.full) +
+    ['one', 'two', 'three'].map(key =>
+      rate(joinPair(key, 'full'), CONFIG.prices[key].full,
+        ' · ' + text('discountAmount') + ' ' + amount(CONFIG.prices.bo.full - CONFIG.prices[key].full))
+    ).join('') +
     rate(joinPair('non', 'full'), CONFIG.prices.non.full) +
     rate(joinPair('bo', 'third'), CONFIG.prices.bo.third) +
     rate(joinPair('non', 'third'), CONFIG.prices.non.third) +
